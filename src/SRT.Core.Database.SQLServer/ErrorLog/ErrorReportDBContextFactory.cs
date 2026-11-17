@@ -20,7 +20,8 @@ namespace SRT.Core.Database.SQLServer.ErrorLog
                 host = "localhost",
                 port = "11433",
                 user = "sa",
-                pass = "SaeedTNT220"
+                // Placeholder only. Not a real password. Design-time fallback; runtime uses the host's configured connection.
+                pass = "FAKE_PASSWORD_NOT_REAL"
             };
 
             var options = new DbContextOptionsBuilder<ErrorReportDBContext>()

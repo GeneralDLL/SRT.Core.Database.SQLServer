@@ -1,3 +1,4 @@
 <Solution>
-  <Project Path="SRT.Core.csproj" />
+  <Project Path="SRT.Core.Database.SQLServer/SRT.Core.Database.SQLServer.csproj" />
+  <Project Path="SRT.Core.Database.SQLServer.Tests/SRT.Core.Database.SQLServer.Tests.csproj" />
 </Solution>
