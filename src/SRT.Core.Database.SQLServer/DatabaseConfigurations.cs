@@ -83,44 +83,51 @@ namespace SRT.Core.Database.SQLServer
                     {
                         var _dbContext = (DataBase)serviceScope.ServiceProvider.GetRequiredService(item);
 
-                        var db = _dbContext.Database;
-                        var contextName = _dbContext.GetType().Name;
-                        var migrateTarget = DescribeSqlTarget(db.GetConnectionString());
-                        target = migrateTarget;
-
-                        var lstPending = (await db.GetPendingMigrationsAsync()).ToList();
-                        pendingCsv = lstPending.Count > 0 ? string.Join(", ", lstPending) : null;
-
-                        step = "migrate";
-                        logger.LogDebug(
-                            "APP - Migrate start: {Context} target={Target} pendingCount={PendingCount} pending=[{Pending}]",
-                            contextName,
-                            migrateTarget,
-                            lstPending.Count,
-                            pendingCsv ?? "none");
-
-                        // همیشه Migrate — idempotent است؛ فقط وقتی pending>0 شرط می‌گذاشتیم،
-                        // با hot-reload یا mismatch assembly گاهی pending خالی می‌ماند ولی schema عقب می‌ماند.
-                        await db.MigrateAsync().ConfigureAwait(false);
-
-                        var stillPending = (await db.GetPendingMigrationsAsync()).ToList();
-                        if (stillPending.Count > 0)
+                        var migrated = false;
+                        await _dbContext.RunStartupMigrationAsync(serviceScope.ServiceProvider, async () =>
                         {
-                            throw new InvalidOperationException(
-                                $"Migration incomplete for {contextName} ({migrateTarget}). Still pending: {string.Join(", ", stillPending)}. " +
-                                "Rebuild and restart the service so the EF migration assembly matches the running binaries.");
-                        }
+                            migrated = true;
+                            var db = _dbContext.Database;
+                            var contextName = _dbContext.GetType().Name;
+                            var migrateTarget = DescribeSqlTarget(db.GetConnectionString());
+                            target = migrateTarget;
 
-                        var applied = await db.GetAppliedMigrationsAsync().ConfigureAwait(false);
-                        var lastApplied = applied.LastOrDefault();
-                        parts.Add(lstPending.Count > 0
-                            ? $"migrations: applied {lstPending.Count} [{pendingCsv}] last={lastApplied ?? "(none)"}"
-                            : $"migrations: up-to-date last={lastApplied ?? "(none)"}");
-                        logger.LogDebug(
-                            "APP - Migrate done: {Context} target={Target} lastApplied={LastApplied}",
-                            contextName,
-                            migrateTarget,
-                            lastApplied ?? "(none)");
+                            var lstPending = (await db.GetPendingMigrationsAsync()).ToList();
+                            pendingCsv = lstPending.Count > 0 ? string.Join(", ", lstPending) : null;
+
+                            step = "migrate";
+                            logger.LogDebug(
+                                "APP - Migrate start: {Context} target={Target} pendingCount={PendingCount} pending=[{Pending}]",
+                                contextName,
+                                migrateTarget,
+                                lstPending.Count,
+                                pendingCsv ?? "none");
+
+                            // همیشه Migrate — idempotent است؛ فقط وقتی pending>0 شرط می‌گذاشتیم،
+                            // با hot-reload یا mismatch assembly گاهی pending خالی می‌ماند ولی schema عقب می‌ماند.
+                            await db.MigrateAsync().ConfigureAwait(false);
+
+                            var stillPending = (await db.GetPendingMigrationsAsync()).ToList();
+                            if (stillPending.Count > 0)
+                            {
+                                throw new InvalidOperationException(
+                                    $"Migration incomplete for {contextName} ({migrateTarget}). Still pending: {string.Join(", ", stillPending)}. " +
+                                    "Rebuild and restart the service so the EF migration assembly matches the running binaries.");
+                            }
+
+                            var applied = await db.GetAppliedMigrationsAsync().ConfigureAwait(false);
+                            var lastApplied = applied.LastOrDefault();
+                            parts.Add(lstPending.Count > 0
+                                ? $"migrations: applied {lstPending.Count} [{pendingCsv}] last={lastApplied ?? "(none)"}"
+                                : $"migrations: up-to-date last={lastApplied ?? "(none)"}");
+                            logger.LogDebug(
+                                "APP - Migrate done: {Context} target={Target} lastApplied={LastApplied}",
+                                contextName,
+                                migrateTarget,
+                                lastApplied ?? "(none)");
+                        }, app.Lifetime.ApplicationStopping);
+                        if (!migrated)
+                            parts.Add("migrations: skipped");
                     }
 
                     using (var serviceScope = app.Services.GetRequiredService<IServiceScopeFactory>().CreateScope())
@@ -128,7 +135,7 @@ namespace SRT.Core.Database.SQLServer
                         var _dbContext = (DataBase)serviceScope.ServiceProvider.GetRequiredService(item);
 
                         step = "seed";
-                        await _dbContext.InsertBaseData();
+                        await _dbContext.InsertBaseData(serviceScope.ServiceProvider, app.Lifetime.ApplicationStopping);
                         parts.Add("seed OK");
 
                         logger.LogDebug("APP - Insert Basic Record: {Context} - OK", _dbContext.GetType().Name);
